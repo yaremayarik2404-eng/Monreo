@@ -10,7 +10,6 @@
 (function () {
   "use strict";
 
-  const CART_KEY = "monroe_studio_cart";
   const PENDING_ORDERS_KEY = "monroe_pending_orders";
   const BACKEND_STRIPE_ENDPOINT = "/api/create-checkout-session";
   const BACKEND_EMAIL_ENDPOINT = "/api/send-order-email";
@@ -22,6 +21,7 @@
 
   let rentalPiece = null;
   let isSubmitting = false;
+  let currentCart = [];
 
   // =========================================================================
   // 0. HELPERS & FORMATTING
@@ -54,19 +54,25 @@
   }
 
   function getCart() {
-    try {
-      const raw = localStorage.getItem(CART_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (_) {
-      return [];
-    }
+    return Array.isArray(currentCart) ? currentCart : [];
   }
 
-  function saveCart(cart) {
-    try {
-      localStorage.setItem(CART_KEY, JSON.stringify(cart));
-    } catch (_) {}
+  async function loadCart() {
+    if (typeof window.fetchCartFromSupabase === "function") {
+      currentCart = await window.fetchCartFromSupabase();
+    } else {
+      currentCart = [];
+    }
+    syncGlobalCart(currentCart);
+    return currentCart;
+  }
+
+  async function clearCart() {
+    if (typeof window.clearCartInSupabase === "function") {
+      await window.clearCartInSupabase();
+    }
+    currentCart = [];
+    syncGlobalCart([]);
   }
 
   function savePendingOrder(payload) {
@@ -633,25 +639,19 @@
   // 6. QUANTITY / REMOVAL ACTIONS (SHOPPING BAG)
   // =========================================================================
 
-  function updateQuantity(id, delta) {
-    const cart = getCart();
-    const idx = cart.findIndex((i) => String(i.id) === String(id));
-    if (idx < 0) return;
-
-    const nextQty = (Number(cart[idx].quantity) || 1) + delta;
-    if (nextQty <= 0) {
-      cart.splice(idx, 1);
-    } else {
-      cart[idx].quantity = nextQty;
+  async function updateQuantity(id, delta) {
+    if (typeof window.updateCartItemQtyInSupabase === "function") {
+      await window.updateCartItemQtyInSupabase(id, delta);
     }
-
-    saveCart(cart);
+    await loadCart();
     render();
   }
 
-  function removeItem(id) {
-    const cart = getCart().filter((i) => String(i.id) !== String(id));
-    saveCart(cart);
+  async function removeItem(id) {
+    if (typeof window.removeCartItemFromSupabase === "function") {
+      await window.removeCartItemFromSupabase(id);
+    }
+    await loadCart();
     render();
   }
 
@@ -669,12 +669,6 @@
       else if (action === "remove") removeItem(id);
     });
   }
-
-  window.addEventListener("storage", (e) => {
-    if (e.key === CART_KEY && !isRentalMode) {
-      render();
-    }
-  });
 
   // =========================================================================
   // 7. FORM VALIDATION
@@ -1013,7 +1007,7 @@
         }
       ];
     } else {
-      const cart = getCart();
+      const cart = await loadCart();
       if (cart.length === 0) {
         render();
         return;
@@ -1121,8 +1115,7 @@
           const checkoutUrl = await createStripeSession(orderPayload, orderRef);
           savePendingOrder({ ref: orderRef, payload: orderPayload });
           if (!isRentalMode) {
-            saveCart([]);
-            syncGlobalCart([]);
+            await clearCart();
           }
           window.location.href = checkoutUrl;
           return;
@@ -1138,8 +1131,7 @@
 
       // Cash on Delivery / non-Stripe direct confirmation (no Stripe redirect)
       if (!isRentalMode) {
-        saveCart([]);
-        syncGlobalCart([]);
+        await clearCart();
       }
       if (window.history && window.history.replaceState) {
         const cleanUrl = isRentalMode
@@ -1169,8 +1161,7 @@
     const ref = urlParams.get("ref");
 
     if (stripeStatus === "success") {
-      saveCart([]);
-      syncGlobalCart([]);
+      await clearCart();
       const saved = getLatestPendingOrder(ref);
       if (saved && saved.payload) {
         const confirmedPayload = Object.assign({}, saved.payload, {
@@ -1205,7 +1196,7 @@
 
   const cartDrawerCheckoutBtn = document.getElementById("checkout-btn");
   if (cartDrawerCheckoutBtn) {
-    cartDrawerCheckoutBtn.addEventListener("click", (e) => {
+    cartDrawerCheckoutBtn.addEventListener("click", async (e) => {
       e.stopImmediatePropagation();
       if (typeof window.closeCartDrawer === "function") {
         window.closeCartDrawer();
@@ -1214,7 +1205,7 @@
         window.location.href = "checkout.html";
         return;
       }
-      const cart = getCart();
+      const cart = await loadCart();
       if (cart.length > 0) {
         render();
         form.scrollIntoView({ behavior: "smooth" });
@@ -1226,9 +1217,11 @@
   // 13. INITIALIZATION
   // =========================================================================
 
-  handleStripeReturn().then((handled) => {
+  (async function initCheckout() {
+    await loadCart();
+    const handled = await handleStripeReturn();
     if (!handled) {
       render();
     }
-  });
+  })();
 })();

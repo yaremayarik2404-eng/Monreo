@@ -1,6 +1,6 @@
 /**
  * MONROE CLOSET STUDIO — CORE JAVASCRIPT
- * Multi-page navigation, Cart Drawer with LocalStorage, Search & Filter Engine, and Product Detail Viewer.
+ * Multi-page navigation, Cart Drawer with Supabase, Search & Filter Engine, and Product Detail Viewer.
  */
 
 // =============================================================================
@@ -10,6 +10,7 @@
 
 document.addEventListener("DOMContentLoaded", async () => {
   await fetchProductsFromSupabase();
+  await loadCartFromSupabase();
 
   if (typeof populateBrandFilter === "function") {
     populateBrandFilter();
@@ -26,8 +27,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (typeof renderRentalFeatured === "function") {
     renderRentalFeatured();
   }
-
-    renderCartDrawer();
 
 
   // If on shop catalog page
@@ -171,25 +170,24 @@ function formatPrice(amount) {
 }
 
 // =============================================================================
-// 1. PERSISTENT CART STATE (Synchronized via LocalStorage)
+// 1. PERSISTENT CART STATE (Synchronized via Supabase)
 // =============================================================================
 
-function getStoredCart() {
-  try {
-    const data = localStorage.getItem("monroe_studio_cart");
-    return data ? JSON.parse(data) : [];
-  } catch (err) {
-    return [];
-  }
+let studioCart = [];
+window.studioCart = studioCart;
+
+async function loadCartFromSupabase() {
+  const items = typeof window.fetchCartFromSupabase === "function"
+    ? await window.fetchCartFromSupabase()
+    : [];
+  studioCart.length = 0;
+  items.forEach(item => studioCart.push(item));
+  renderCartDrawer();
+  return studioCart;
 }
 
-function saveStoredCart(cartData) {
-  try {
-    localStorage.setItem("monroe_studio_cart", JSON.stringify(cartData));
-  } catch (err) {}
-}
-
-let studioCart = getStoredCart();
+window.loadCartFromSupabase = loadCartFromSupabase;
+window.renderCartDrawer = renderCartDrawer;
 
 function openCartDrawer() {
   const backdrop = document.getElementById("cart-drawer-backdrop");
@@ -207,48 +205,32 @@ function closeCartDrawer() {
   }
 }
 
-function addToCart(productId, qty = 1) {
+async function addToCart(productId, qty = 1) {
   const product = typeof window.getProductById === "function"
     ? window.getProductById(productId)
-    : getStudioProducts().find(p => p.id === productId);
+    : getStudioProducts().find(p => String(p.id) === String(productId));
   if (!product) return;
 
-  const existing = studioCart.find(i => i.id === productId);
-  if (existing) {
-    existing.quantity += qty;
-  } else {
-    studioCart.push({
-      id: product.id,
-      brand: product.brand,
-      title: product.title,
-      price: product.price,
-      image: (product.images && product.images[0]) || "",
-      quantity: qty
-    });
+  if (typeof window.addCartItemToSupabase === "function") {
+    await window.addCartItemToSupabase(product, qty);
   }
-
-  saveStoredCart(studioCart);
-  renderCartDrawer();
+  await loadCartFromSupabase();
   openCartDrawer();
   showToast(`Added to Bag: ${product.title}`);
 }
 
-function updateCartQty(productId, delta) {
-  const idx = studioCart.findIndex(i => i.id === productId);
-  if (idx > -1) {
-    studioCart[idx].quantity += delta;
-    if (studioCart[idx].quantity <= 0) {
-      studioCart.splice(idx, 1);
-    }
+async function updateCartQty(productId, delta) {
+  if (typeof window.updateCartItemQtyInSupabase === "function") {
+    await window.updateCartItemQtyInSupabase(productId, delta);
   }
-  saveStoredCart(studioCart);
-  renderCartDrawer();
+  await loadCartFromSupabase();
 }
 
-function removeCartItem(productId) {
-  studioCart = studioCart.filter(i => i.id !== productId);
-  saveStoredCart(studioCart);
-  renderCartDrawer();
+async function removeCartItem(productId) {
+  if (typeof window.removeCartItemFromSupabase === "function") {
+    await window.removeCartItemFromSupabase(productId);
+  }
+  await loadCartFromSupabase();
 }
 
 function renderCartDrawer() {

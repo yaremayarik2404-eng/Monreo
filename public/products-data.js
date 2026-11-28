@@ -6,6 +6,8 @@ const supabaseClient =
     ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
     : null;
 
+window.supabaseClient = supabaseClient;
+
 function mapDbProduct(row) {
   return {
     id: row.id,
@@ -76,3 +78,209 @@ async function fetchProductsFromSupabase() {
   window.__LIVE_PRODUCTS__ = data.map(mapDbProduct);
   return window.__LIVE_PRODUCTS__;
 }
+
+// =============================================================================
+// SUPABASE CART API (per-browser session_id stored in cookie)
+// =============================================================================
+const CART_SESSION_COOKIE = "monroe_cart_session_id";
+let memoryCartSessionId = null;
+
+function getCartSessionId() {
+  if (memoryCartSessionId) return memoryCartSessionId;
+
+  const cookies = document.cookie ? document.cookie.split(";") : [];
+  for (const cookie of cookies) {
+    const [rawName, ...rest] = cookie.trim().split("=");
+    if (rawName === CART_SESSION_COOKIE) {
+      const value = decodeURIComponent(rest.join("=") || "").trim();
+      if (value) {
+        memoryCartSessionId = value;
+        return value;
+      }
+    }
+  }
+
+  const generated =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `mcs-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+  memoryCartSessionId = generated;
+  try {
+    document.cookie = `${CART_SESSION_COOKIE}=${encodeURIComponent(generated)}; path=/; max-age=31536000; SameSite=Lax`;
+  } catch (_) {}
+
+  return generated;
+}
+
+function mapDbCartRow(row) {
+  return {
+    id: row.product_id,
+    cartRowId: row.id,
+    brand: row.brand || "",
+    title: row.title || "Archival piece",
+    price: Number(row.price) || 0,
+    image: row.image || "",
+    quantity: Math.max(1, Number(row.quantity) || 1)
+  };
+}
+
+window.fetchCartFromSupabase = async function() {
+  if (!supabaseClient) return [];
+
+  const sessionId = getCartSessionId();
+  const { data, error } = await supabaseClient
+    .from("cart")
+    .select("*")
+    .eq("session_id", sessionId)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    console.error("Supabase cart fetch error:", error);
+    return [];
+  }
+
+  return Array.isArray(data) ? data.map(mapDbCartRow) : [];
+};
+
+window.addCartItemToSupabase = async function(product, qty = 1) {
+  if (!supabaseClient || !product) return null;
+
+  const sessionId = getCartSessionId();
+  const productId = String(product.id);
+  const addQty = Math.max(1, Number(qty) || 1);
+
+  const { data: existing, error: selectError } = await supabaseClient
+    .from("cart")
+    .select("id, quantity")
+    .eq("session_id", sessionId)
+    .eq("product_id", productId)
+    .maybeSingle();
+
+  if (selectError) {
+    console.error("Supabase cart lookup error:", selectError);
+    return null;
+  }
+
+  if (existing) {
+    const nextQty = (Number(existing.quantity) || 0) + addQty;
+    const { data, error } = await supabaseClient
+      .from("cart")
+      .update({ quantity: nextQty })
+      .eq("id", existing.id)
+      .select()
+      .single();
+
+    if (error) {
+      console.error("Supabase cart update error:", error);
+      return null;
+    }
+    return mapDbCartRow(data);
+  }
+
+  const image =
+    (Array.isArray(product.images) && product.images[0]) ||
+    product.image ||
+    "";
+
+  const { data, error } = await supabaseClient
+    .from("cart")
+    .insert([
+      {
+        session_id: sessionId,
+        product_id: productId,
+        brand: product.brand || "",
+        title: product.title || "Archival piece",
+        price: Number(product.price) || 0,
+        image,
+        quantity: addQty
+      }
+    ])
+    .select()
+    .single();
+
+  if (error) {
+    console.error("Supabase cart insert error:", error);
+    return null;
+  }
+
+  return mapDbCartRow(data);
+};
+
+window.updateCartItemQtyInSupabase = async function(productId, delta) {
+  if (!supabaseClient) return false;
+
+  const sessionId = getCartSessionId();
+  const targetId = String(productId);
+
+  const { data: existing, error: selectError } = await supabaseClient
+    .from("cart")
+    .select("id, quantity")
+    .eq("session_id", sessionId)
+    .eq("product_id", targetId)
+    .maybeSingle();
+
+  if (selectError) {
+    console.error("Supabase cart qty lookup error:", selectError);
+    return false;
+  }
+  if (!existing) return false;
+
+  const nextQty = (Number(existing.quantity) || 1) + Number(delta || 0);
+  if (nextQty <= 0) {
+    const { error } = await supabaseClient
+      .from("cart")
+      .delete()
+      .eq("id", existing.id);
+
+    if (error) {
+      console.error("Supabase cart delete error:", error);
+      return false;
+    }
+    return true;
+  }
+
+  const { error } = await supabaseClient
+    .from("cart")
+    .update({ quantity: nextQty })
+    .eq("id", existing.id);
+
+  if (error) {
+    console.error("Supabase cart qty update error:", error);
+    return false;
+  }
+  return true;
+};
+
+window.removeCartItemFromSupabase = async function(productId) {
+  if (!supabaseClient) return false;
+
+  const sessionId = getCartSessionId();
+  const { error } = await supabaseClient
+    .from("cart")
+    .delete()
+    .eq("session_id", sessionId)
+    .eq("product_id", String(productId));
+
+  if (error) {
+    console.error("Supabase cart remove error:", error);
+    return false;
+  }
+  return true;
+};
+
+window.clearCartInSupabase = async function() {
+  if (!supabaseClient) return false;
+
+  const sessionId = getCartSessionId();
+  const { error } = await supabaseClient
+    .from("cart")
+    .delete()
+    .eq("session_id", sessionId);
+
+  if (error) {
+    console.error("Supabase cart clear error:", error);
+    return false;
+  }
+  return true;
+};
