@@ -27,6 +27,8 @@ function mapDbProduct(row) {
           : (row.images ? [row.images] : [])),
     description: row.description || "",
     details: row.details || {},
+    stock: row.stock !== undefined && row.stock !== null ? Math.max(0, Number(row.stock)) : 1,
+    isSold: Boolean(row.is_sold) || (row.stock !== undefined && row.stock !== null && Number(row.stock) <= 0),
     isonmainpage: Boolean(row.isonmainpage ?? row.rentalAvailable)
   };
 }

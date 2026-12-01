@@ -129,6 +129,29 @@
     return 0;
   }
 
+  const CANADIAN_TAX_RATES = {
+    AB: { rate: 0.05, label: "GST 5%" },
+    BC: { rate: 0.12, label: "GST+PST 12%" },
+    MB: { rate: 0.12, label: "GST+PST 12%" },
+    NB: { rate: 0.15, label: "HST 15%" },
+    NL: { rate: 0.15, label: "HST 15%" },
+    NS: { rate: 0.15, label: "HST 15%" },
+    NT: { rate: 0.05, label: "GST 5%" },
+    NU: { rate: 0.05, label: "GST 5%" },
+    ON: { rate: 0.13, label: "HST 13%" },
+    PE: { rate: 0.15, label: "HST 15%" },
+    QC: { rate: 0.14975, label: "GST+QST 14.975%" },
+    SK: { rate: 0.11, label: "GST+PST 11%" },
+    YT: { rate: 0.05, label: "GST 5%" }
+  };
+
+  function getCanadianTax(provinceCode, taxableAmount) {
+    const code = String(provinceCode || "ON").trim().toUpperCase();
+    const cfg = CANADIAN_TAX_RATES[code] || CANADIAN_TAX_RATES.ON;
+    const amount = Math.round(Math.max(0, Number(taxableAmount) || 0) * cfg.rate * 100) / 100;
+    return { province: CANADIAN_TAX_RATES[code] ? code : "ON", label: cfg.label, amount };
+  }
+
   function isStripePayment(method) {
     return method === "stripe" || method === "card" || method === "card_stripe";
   }
@@ -147,6 +170,8 @@
   const itemsList        = document.getElementById("checkout-items-list");
   const itemsCount       = document.getElementById("checkout-items-count");
   const subtotalEl       = document.getElementById("checkout-subtotal");
+  const taxLabelEl       = document.getElementById("checkout-tax-label");
+  const taxEl            = document.getElementById("checkout-tax");
   const totalEl          = document.getElementById("checkout-total");
   const form             = document.getElementById("checkout-form");
   const submitBtn        = document.getElementById("checkout-submit-btn");
@@ -330,9 +355,20 @@
     const subtotal = getBaseSubtotal();
     const method = deliverySelect ? deliverySelect.value : "";
     const shippingFee = getShippingFee(method);
+    const provinceCode = provinceSelect ? provinceSelect.value : "ON";
+    const tax = getCanadianTax(provinceCode, subtotal + shippingFee);
+    const grandTotal = Math.round((subtotal + shippingFee + tax.amount) * 100) / 100;
 
     if (subtotalEl) subtotalEl.textContent = fmt(subtotal);
-    if (totalEl) totalEl.textContent = fmt(subtotal + shippingFee);
+    if (taxLabelEl) taxLabelEl.textContent = `Estimated Tax (${tax.province} ${tax.label})`;
+    if (taxEl) taxEl.textContent = fmt(tax.amount);
+    if (totalEl) totalEl.textContent = fmt(grandTotal);
+  }
+
+  if (provinceSelect) {
+    provinceSelect.addEventListener("change", () => {
+      recalculateTotals();
+    });
   }
 
   // =========================================================================
@@ -925,22 +961,16 @@
     const pathname = window.location.pathname.replace(/[^/]*$/, "");
     const baseUrl = `${origin}${pathname}`;
 
-    const stripeItems = [...orderPayload.items];
-    if (orderPayload.shipping_fee > 0) {
-      stripeItems.push({
-        id: "shipping_fee",
-        brand: "Monroe Studio",
-        title: `Shipping (${orderPayload.delivery_method})`,
-        price: orderPayload.shipping_fee,
-        quantity: 1
-      });
-    }
-
     const res = await fetch(BACKEND_STRIPE_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        items: stripeItems,
+        items: orderPayload.items.map((i) => ({ id: i.id, quantity: i.quantity || 1 })),
+        isRental: Boolean(orderPayload.isRental),
+        rentalStartDate: orderPayload.rental_details?.startDate || "",
+        rentalEndDate: orderPayload.rental_details?.endDate || "",
+        delivery_method: orderPayload.delivery_method || "",
+        province: orderPayload.province || "ON",
         customer_email: orderPayload.email,
         order_ref: orderRef,
         currency: "cad",
@@ -1032,10 +1062,11 @@
     const socialHandle   = (document.getElementById("checkout-social")?.value || "").trim().slice(0, 100);
     const deliveryMethod = deliverySelect?.value || (isRentalMode ? "showroom_fitting" : "canada_post_expedited");
     const shippingFee    = getShippingFee(deliveryMethod);
-    const grandTotal     = subtotalAmount + shippingFee;
     const address        = (document.getElementById("checkout-address")?.value || "").trim().slice(0, 240);
     const city           = (document.getElementById("checkout-city")?.value || "").trim().slice(0, 100);
     const province       = provinceSelect?.value || "ON";
+    const tax            = getCanadianTax(province, subtotalAmount + shippingFee);
+    const grandTotal     = Math.round((subtotalAmount + shippingFee + tax.amount) * 100) / 100;
     const postalCode     = (document.getElementById("checkout-postal")?.value || "").trim().toUpperCase().slice(0, 16);
     const paymentMethod  = paymentSelect ? paymentSelect.value : "stripe";
     const notes          = (document.getElementById("checkout-notes")?.value || "").trim().slice(0, 500);
@@ -1073,6 +1104,9 @@
       social_handle: socialHandle || null,
       delivery_method: deliveryMethod,
       shipping_fee: shippingFee,
+      tax_amount: tax.amount,
+      tax_label: tax.label,
+      province: tax.province,
       city: city || null,
       branch_or_address: fullShippingAddress || null,
       payment_method: paymentMethod,
@@ -1096,18 +1130,20 @@
     );
 
     try {
-      await sendOrderNotificationEmail(orderPayload);
-
-      if (typeof window.supabaseClient !== "undefined" && window.supabaseClient) {
-        try {
-          await window.supabaseClient.from("orders").insert([orderPayload]);
-        } catch (dbErr) {
-          console.warn("Supabase insert warning:", dbErr);
-          savePendingOrder({ ref: orderRef, payload: orderPayload });
-        }
-      } else {
-        savePendingOrder({ ref: orderRef, payload: orderPayload });
+      const orderApiRes = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(orderPayload)
+      });
+      const orderApiData = await orderApiRes.json();
+      if (!orderApiRes.ok) {
+        showFormAlert(orderApiData.error || "Could not validate order availability. Please review your selections.");
+        return;
       }
+
+      const verifiedOrder = orderApiData.order || orderPayload;
+      await sendOrderNotificationEmail(verifiedOrder);
+      savePendingOrder({ ref: orderRef, payload: verifiedOrder });
 
       // Only redirect to Stripe if Stripe was explicitly selected
       if (useStripe && !cod) {

@@ -9,6 +9,16 @@
 
 
 document.addEventListener("DOMContentLoaded", async () => {
+  const backBtn = document.getElementById('page-back-btn');
+  if (backBtn) {
+    backBtn.addEventListener('click', () => {
+      if (window.history.length > 1 && document.referrer.includes(window.location.host)) {
+        window.history.back();
+      } else {
+        window.location.href = 'shop.html';
+      }
+    });
+  }
   await fetchProductsFromSupabase();
   await loadCartFromSupabase();
 
@@ -210,6 +220,18 @@ async function addToCart(productId, qty = 1) {
     ? window.getProductById(productId)
     : getStudioProducts().find(p => String(p.id) === String(productId));
   if (!product) return;
+
+  const availableStock = product.stock !== undefined && product.stock !== null ? Number(product.stock) : 1;
+  if (product.isSold || availableStock <= 0) {
+    showToast("This archival piece is currently sold out.");
+    return;
+  }
+
+  const existing = studioCart.find(item => String(item.id) === String(product.id));
+  if (existing && existing.quantity + qty > availableStock) {
+    showToast(`Only ${availableStock} unit(s) available in archive.`);
+    return;
+  }
 
   if (typeof window.addCartItemToSupabase === "function") {
     await window.addCartItemToSupabase(product, qty);
@@ -648,15 +670,21 @@ const details = product.details || {};
 
           <!-- Primary Actions -->
           <div class="editorial-actions">
-            <button class="btn-add-bag" onclick="addToCart('${product.id}')">
-              Add to Bag — ${formatPrice(product.price)}
-            </button>
+            ${(product.isSold || (product.stock !== undefined && product.stock <= 0)) ? `
+              <button class="btn-add-bag" disabled style="opacity:0.5;cursor:not-allowed;">
+                Sold Out
+              </button>
+            ` : `
+              <button class="btn-add-bag" onclick="addToCart('${product.id}')">
+                Add to Bag — ${formatPrice(product.price)}
+              </button>
 
-            ${product.rentalAvailable ? `
-              <a href="checkout.html?mode=rental&productId=${encodeURIComponent(product.id)}" class="btn-rent-minimal">
-                Rent it
-              </a>
-            ` : ''}
+              ${product.rentalAvailable ? `
+                <a href="checkout.html?mode=rental&productId=${encodeURIComponent(product.id)}" class="btn-rent-minimal">
+                  Rent it
+                </a>
+              ` : ''}
+            `}
 
             <a href="https://www.instagram.com/monroecloset.studio" target="_blank" rel="noopener" class="editorial-concierge-link">
               Ask a Stylist on Instagram →
@@ -1024,3 +1052,44 @@ function renderHomeFeatured() {
     })
     .join("");
 }
+
+// =============================================================================
+// ESSENTIAL COOKIE NOTICE (PIPEDA / Canada)
+// =============================================================================
+(function initCookieBanner() {
+  const CONSENT_KEY = "monroe_cookie_notice_accepted";
+  try {
+    if (localStorage.getItem(CONSENT_KEY) === "1") return;
+  } catch (_) {}
+
+  document.addEventListener("DOMContentLoaded", () => {
+    if (document.getElementById("monroe-cookie-banner")) return;
+
+    const banner = document.createElement("div");
+    banner.id = "monroe-cookie-banner";
+    banner.setAttribute("role", "dialog");
+    banner.setAttribute("aria-label", "Cookie Notice");
+    banner.style.cssText =
+      "position:fixed;bottom:16px;right:16px;z-index:9999;max-width:360px;background:#111;color:#fff;padding:16px 18px;font-size:12px;line-height:1.5;box-shadow:0 8px 28px rgba(0,0,0,0.22);display:flex;flex-direction:column;gap:10px;";
+
+    banner.innerHTML = `
+      <div>
+        We use an essential session cookie to preserve your shopping bag. See our
+        <a href="privacy.html" style="color:#fff;text-decoration:underline;">Privacy Policy</a>.
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="button" id="monroe-cookie-accept" style="background:#fff;color:#111;border:none;padding:6px 14px;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;cursor:pointer;font-weight:600;">
+          Accept
+        </button>
+      </div>
+    `;
+
+    document.body.appendChild(banner);
+    document.getElementById("monroe-cookie-accept")?.addEventListener("click", () => {
+      try {
+        localStorage.setItem(CONSENT_KEY, "1");
+      } catch (_) {}
+      banner.remove();
+    });
+  });
+})();
