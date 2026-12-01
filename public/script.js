@@ -1067,18 +1067,17 @@ function renderHomeFeatured() {
 
     const banner = document.createElement("div");
     banner.id = "monroe-cookie-banner";
+    banner.className = "cookie-banner";
     banner.setAttribute("role", "dialog");
     banner.setAttribute("aria-label", "Cookie Notice");
-    banner.style.cssText =
-      "position:fixed;bottom:16px;right:16px;z-index:9999;max-width:360px;background:#111;color:#fff;padding:16px 18px;font-size:12px;line-height:1.5;box-shadow:0 8px 28px rgba(0,0,0,0.22);display:flex;flex-direction:column;gap:10px;";
 
     banner.innerHTML = `
-      <div>
+      <div class="cookie-banner-text">
         We use an essential session cookie to preserve your shopping bag. See our
-        <a href="privacy.html" style="color:#fff;text-decoration:underline;">Privacy Policy</a>.
+        <a href="privacy.html">Privacy Policy</a>.
       </div>
-      <div style="display:flex;justify-content:flex-end;">
-        <button type="button" id="monroe-cookie-accept" style="background:#fff;color:#111;border:none;padding:6px 14px;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;cursor:pointer;font-weight:600;">
+      <div class="cookie-banner-actions">
+        <button type="button" id="monroe-cookie-accept" class="cookie-banner-btn">
           Accept
         </button>
       </div>

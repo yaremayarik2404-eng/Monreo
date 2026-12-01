@@ -31,6 +31,8 @@ html {
   font-size: 15px;
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 body {
@@ -39,6 +41,8 @@ body {
   background-color: var(--bg);
   line-height: 1.55;
   overflow-x: hidden;
+  width: 100%;
+  max-width: 100%;
 }
 
 img {
@@ -841,20 +845,22 @@ button {
    -------------------------------------------------------------------------- */
 .cart-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   background-color: rgba(0, 0, 0, 0.45);
   z-index: 2000;
   opacity: 0;
   visibility: hidden;
-  transition: all var(--duration) var(--ease);
+  pointer-events: none;
+  overflow: hidden;
+  transition: opacity var(--duration) var(--ease), visibility var(--duration) var(--ease);
 }
 
 .cart-overlay.active {
   opacity: 1;
   visibility: visible;
+  pointer-events: auto;
 }
 
 .cart-panel {
@@ -1011,20 +1017,22 @@ button {
    -------------------------------------------------------------------------- */
 .mobile-drawer-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   background: rgba(0, 0, 0, 0.45);
   z-index: 2000;
   opacity: 0;
   visibility: hidden;
-  transition: all var(--duration) var(--ease);
+  pointer-events: none;
+  overflow: hidden;
+  transition: opacity var(--duration) var(--ease), visibility var(--duration) var(--ease);
 }
 
 .mobile-drawer-overlay.active {
   opacity: 1;
   visibility: visible;
+  pointer-events: auto;
 }
 
 .mobile-drawer {
@@ -1645,6 +1653,49 @@ button {
       }
     }
 
+/* Cookie Notice Banner (Desktop Default) */
+.cookie-banner {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 9999;
+  max-width: 360px;
+  background: #111111;
+  color: #ffffff;
+  padding: 16px 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cookie-banner-text a {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cookie-banner-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.cookie-banner-btn {
+  background: #ffffff;
+  color: #111111;
+  border: none;
+  padding: 7px 14px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
     @media (max-width: 640px) {
       .product-detail-section {
         padding: 20px 0 64px;
@@ -1674,6 +1725,64 @@ button {
       }
       .nav-right{
         gap:0px
+      }
+
+      /* Mobile Cart Drawer */
+      .cart-panel {
+        width: 100%;
+        max-width: 100%;
+      }
+
+      .cart-header,
+      .cart-body,
+      .cart-footer {
+        padding: 16px 18px;
+      }
+
+      .cart-footer {
+        padding-bottom: calc(16px + env(safe-area-inset-bottom));
+      }
+
+      .cart-info {
+        min-width: 0;
+      }
+
+      .cart-item-name {
+        word-break: break-word;
+      }
+
+      .cart-stepper {
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .cart-close {
+        min-width: 36px;
+        min-height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .cart-stepper button {
+        min-width: 30px;
+        min-height: 30px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      /* Mobile Cookie Banner */
+      .cookie-banner {
+        left: 12px;
+        right: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom));
+        max-width: none;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 14px;
       }
     }
 
